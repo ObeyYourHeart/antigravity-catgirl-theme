@@ -233,7 +233,7 @@ html[data-ag-os]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([role="dia
   background-color: rgba(243, 232, 255, 0.36) !important;
 }
 
-html[data-ag-os]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([role="dialog"], .settings-modal-container) .bg-sidebar :is(a, button):is([aria-selected="true"], [aria-current="page"], [data-active="true"], .bg-sidebar-secondary) {
+html[data-ag-os]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([role="dialog"], .settings-modal-container) .bg-sidebar :is(a, button):is([aria-selected="true"], [aria-current="page"], [data-active="true"], [data-active="1"], .bg-sidebar-secondary) {
   background-color: rgba(242, 232, 254, 0.78) !important;
   background-image: linear-gradient(
     90deg,
@@ -244,6 +244,55 @@ html[data-ag-os]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([role="dia
   box-shadow: none !important;
   color: #1E1F24 !important;
   font-weight: 500 !important;
+}
+
+html[data-ag-os]:not([data-ag-theme-mode="dark"]) body:not(.dark) .settings-modal-container[data-ag-token-tab-active="1"] .bg-sidebar [data-testid^="settings-nav-item-"] {
+  background-color: transparent !important;
+  background-image: none !important;
+  font-weight: 400 !important;
+}
+
+/* 白天「Token 统计」（模型与配额池明细）对齐白·紫·粉柔和色调 */
+html[data-ag-os]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([role="dialog"], .settings-modal-container) {
+  --ag-ta-bg: rgba(255, 253, 255, 0.78);
+  --ag-ta-content: transparent;
+  --ag-ta-card: rgba(255, 255, 255, 0.86);
+  --ag-ta-sidebar: rgba(246, 239, 253, 0.74);
+  --ag-ta-border: rgba(168, 85, 247, 0.16);
+  --ag-ta-card-border: rgba(168, 85, 247, 0.16);
+  --ag-ta-fg: #1E1F24;
+  --ag-ta-muted: #666873;
+  --ag-ta-primary: #8E6BC9;
+  --ag-ta-primary-fg: #FFFFFF;
+  --ag-ta-hover: rgba(192, 132, 252, 0.10);
+  --ag-ta-tint: rgba(242, 232, 254, 0.68);
+  --ag-ta-hm-0: rgba(168, 85, 247, 0.08);
+  --ag-ta-hm-1: rgba(192, 132, 252, 0.25);
+  --ag-ta-hm-2: rgba(192, 132, 252, 0.46);
+  --ag-ta-hm-3: rgba(236, 72, 153, 0.52);
+  --ag-ta-hm-4: #B478EA;
+  --ag-ta-c1: #A855F7;
+  --ag-ta-c2: #60A5FA;
+  --ag-ta-c3: #F472B6;
+  --ag-ta-c4: #8B5CF6;
+  --ag-ta-c5: #F59E0B;
+  --ag-ta-c6: #94A3B8;
+}
+
+#ag-token-nav-section .ag-ta-nav-heading {
+  color: #646670 !important;
+}
+
+#ag-token-nav-btn[data-active="1"] .ag-ta-nav-icon {
+  color: #8E6BC9 !important;
+}
+
+#ag-token-analytics-panel .ag-ta-seg-btn.active,
+#ag-token-analytics-panel .ag-ta-chip.active {
+  background-color: rgba(242, 232, 254, 0.85) !important;
+  background-image: linear-gradient(135deg, rgba(242, 232, 254, 0.88) 0%, rgba(253, 233, 244, 0.88) 100%) !important;
+  border-color: rgba(192, 132, 252, 0.45) !important;
+  color: #1E1F24 !important;
 }
 
 html[data-ag-os]:not([data-ag-theme-mode="dark"]) body:not(.dark) :is([role="dialog"], .settings-modal-container) :is([class*="text-muted-foreground"], [class*="text-secondary-foreground"], p):not(a):not(a *):not(.bg-primary):not(.bg-primary *) {
@@ -557,14 +606,14 @@ html[data-ag-os] body[data-agy-theme].dark {
   border-radius: 8px !important;
 }
 
-:is(html[data-ag-os][data-ag-theme-mode="dark"] body, html[data-ag-os] body.dark) :is([role="dialog"], .settings-modal-container) .bg-sidebar :is(a, button):is([aria-selected="true"], [aria-current="page"], [data-active="true"], .bg-sidebar-secondary) {
+:is(html[data-ag-os][data-ag-theme-mode="dark"] body, html[data-ag-os] body.dark) :is([role="dialog"], .settings-modal-container) .bg-sidebar :is(a, button):is([aria-selected="true"], [aria-current="page"], [data-active="true"], [data-active="1"], .bg-sidebar-secondary) {
   position: relative;
   background-image: linear-gradient(90deg, rgba(192, 132, 252, 0.22) 0%, rgba(244, 114, 182, 0.16) 100%) !important;
   border: none !important;
   box-shadow: none !important;
 }
 
-:is(html[data-ag-os][data-ag-theme-mode="dark"] body, html[data-ag-os] body.dark) :is([role="dialog"], .settings-modal-container) .bg-sidebar :is(a, button):is([aria-selected="true"], [aria-current="page"], [data-active="true"], .bg-sidebar-secondary)::before {
+:is(html[data-ag-os][data-ag-theme-mode="dark"] body, html[data-ag-os] body.dark) :is([role="dialog"], .settings-modal-container) .bg-sidebar :is(a, button):is([aria-selected="true"], [aria-current="page"], [data-active="true"], [data-active="1"], .bg-sidebar-secondary)::before {
   content: '';
   position: absolute;
   left: 3px;
@@ -575,6 +624,38 @@ html[data-ag-os] body[data-agy-theme].dark {
   border-radius: 999px;
   background: linear-gradient(180deg, #C084FC 0%, #F472B6 100%);
   pointer-events: none;
+}
+
+:is(html[data-ag-os][data-ag-theme-mode="dark"] body, html[data-ag-os] body.dark) .settings-modal-container[data-ag-token-tab-active="1"] .bg-sidebar [data-testid^="settings-nav-item-"] {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+:is(html[data-ag-os][data-ag-theme-mode="dark"] body, html[data-ag-os] body.dark) .settings-modal-container[data-ag-token-tab-active="1"] .bg-sidebar [data-testid^="settings-nav-item-"]::before {
+  display: none !important;
+}
+
+:is(html[data-ag-os][data-ag-theme-mode="dark"] body, html[data-ag-os] body.dark) :is([role="dialog"], .settings-modal-container) {
+  --ag-ta-bg: rgba(20, 16, 34, 0.86);
+  --ag-ta-card: rgba(34, 24, 58, 0.72);
+  --ag-ta-sidebar: rgba(26, 20, 44, 0.82);
+  --ag-ta-border: rgba(192, 132, 252, 0.18);
+  --ag-ta-card-border: rgba(192, 132, 252, 0.20);
+  --ag-ta-primary: #C084FC;
+  --ag-ta-hover: rgba(192, 132, 252, 0.14);
+  --ag-ta-tint: rgba(192, 132, 252, 0.22);
+  --ag-ta-hm-1: rgba(192, 132, 252, 0.28);
+  --ag-ta-hm-2: rgba(192, 132, 252, 0.50);
+  --ag-ta-hm-3: rgba(244, 114, 182, 0.62);
+  --ag-ta-hm-4: #C084FC;
+}
+
+:is(html[data-ag-os][data-ag-theme-mode="dark"] body, html[data-ag-os] body.dark) #ag-token-analytics-panel .ag-ta-seg-btn.active,
+:is(html[data-ag-os][data-ag-theme-mode="dark"] body, html[data-ag-os] body.dark) #ag-token-analytics-panel .ag-ta-chip.active {
+  background-color: rgba(192, 132, 252, 0.22) !important;
+  background-image: linear-gradient(135deg, rgba(192, 132, 252, 0.24) 0%, rgba(244, 114, 182, 0.20) 100%) !important;
+  border-color: rgba(192, 132, 252, 0.45) !important;
+  color: #F8F5FF !important;
 }
 
 :is(html[data-ag-os][data-ag-theme-mode="dark"] body, html[data-ag-os] body.dark) .agy-user-bubble {

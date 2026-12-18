@@ -115,9 +115,9 @@ node install.mjs verify
 已安装目录位于：`~/.gemini/antigravity/theme-patch/`（Windows 为 `%USERPROFILE%\.gemini\antigravity\theme-patch\`）。修改 `user/` 下任何文件后 **约 2.5 秒自动热重载生效，无需重启客户端**：
 
 - **换头像 / 换声音源文件**：源文件已归档在仓库 [`user/avatars/`](user/avatars)（31 个 `.webp`）与 [`user/sounds/`](user/sounds)（7 个 `.mp3`）。注意运行时是从 `user/custom.js` 内嵌的 `CUSTOM_AVATARS_B64` 与 `CUSTOM_SOUNDS_B64` 加载（以确保纯本地单文件秒加载且不触发跨源权限限制），如自行替换语音或立绘请更新对应 Base64 字段后保存 `user/custom.js`。
-- **开启黑夜书卷或实时 Token 统计面板**：编辑 `user/config.json`：
+- **开启黑夜书卷或实时速率胶囊**：编辑 `user/config.json`：
   - 将 `"darkPreset"` 改为 `"claude-warm"`，或在外观设置里点击 **📖** 按钮即可切换暖纸深夜；
-  - 默认为了极简轻快关闭了 `"metrics": false` 与 `"tokenAnalytics": false`，需要实时速率胶囊和多维统计面板的同学改回 `true` 即可。
+  - 已默认开启 **「系统设置 → 本地扩展 → Token 统计」**（`"tokenAnalytics": true`），可在设置内查看 26 周热力图、趋势与**「按模型统计」（支持具体模型 / 配额池切换与输入/缓存/思考/正文拆解）**，且已完成白紫粉渐变配色统一；输入框实时速率胶囊（`"metrics": false`）为保持极简默认关闭，需要时改回 `true` 即可。
 - **临时还原官方原貌 / 安全排障 / 完全卸载**：
   ```bash
   node install.mjs verify --safe-mode   # 绕过 user/ 仅测试纯净内核

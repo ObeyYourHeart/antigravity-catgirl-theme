@@ -7,7 +7,7 @@ description: Antigravity 极其猫主题完整版（基于 MIT 开源底座 chua
 
 > **核心摘要（致执行端 AI Agent）**：
 > - **架构与本质**：本仓库为 [**`Anarcadia/chuanban-antigravity-theme-patch` (v5.5.4)**](https://github.com/Anarcadia/chuanban-antigravity-theme-patch) 的主题发行版，完整保留上游受 `core/manifest.json` SHA-256 校验保护的只读内核 `core/`，并预置全部个性化文件于 `user/`：
->   - `user/config.json`：默认浅色预设 `"claude-desktop-purewhite"` + `"onyx"`，关闭繁重统计模块保持极简轻量（可按需改回 `true`）；
+>   - `user/config.json`：默认浅色预设 `"claude-desktop-purewhite"` + `"onyx"`，开启 `tokenAnalytics: true`（在「系统设置 → 本地扩展 → Token 统计」查看各模型用量明细），关闭输入框实时速率胶囊 `metrics: false` 保持界面极简轻量（可按需改回 `true`）；
 >   - `user/custom.css`：白紫粉渐层底色、炭黑克制文字、`LXGW WenKai` 霞鹜文楷全界面排版、单条圆角渐变竖杠 `blockquote`、晴空冰蓝 `::selection`、猫猫多位置头像排版及双向 Discord 贴贴样式；
 >   - `user/custom.js`：内嵌 `CUSTOM_AVATARS_B64`（31 枚原创极其猫 WebP）与 `CUSTOM_SOUNDS_B64`（6 路原生拦截+事件触发猫娘语音），驱动三阶办公进化、7 套系列 / 7 款用户头像切换、及 36 枚表情分类抽屉。
 > - **真注入肉眼验真三特征**：
@@ -85,6 +85,6 @@ node ~/.gemini/antigravity/theme-patch/install.mjs uninstall
 ```
 
 ### 常见二次微调需求速查
-- **开启黑夜书卷 (`claude-warm`) 或统计模块**：修改 `user/config.json` 中的 `"darkPreset": "claude-warm"`，或将 `modules.metrics` / `modules.tokenAnalytics` 设为 `true`（注：启用统计模块并首次运行 `doctor` 如需上游 `AnthropicSerif` 等字体提示，不影响功能运行）。
+- **开启黑夜书卷 (`claude-warm`) 或调整统计模块**：修改 `user/config.json` 中的 `"darkPreset": "claude-warm"`；`modules.tokenAnalytics` 已默认设为 `true`（在 **系统设置 → 本地扩展 → Token 统计** 中查看「按模型统计（具体模型 / 配额池）」与按场景/会话用量明细，建议 Node.js `>= 22.13.0`），如需输入框实时速率胶囊可将 `modules.metrics` 设为 `true`（注：运行 `doctor` 出现上游 `AnthropicSerif` 等字体提示不影响统计与主题功能运行）。
 - **关闭局部极其猫部件**：直接在 `user/custom.css` 添加对应隐藏规则或在 `user/custom.js` 调整初始化入口；切勿把 UI 主色调或常规字色调成过深高饱和紫，保持 `#1E1F24` 炭黑可读对比。
 - **使用短版完成提示音**：仓库 `user/sounds/cascadeDone_short.mp3` 归档有 `1.23s` 短版语音，可自行转成 Base64 替换 `user/custom.js` 中 `CUSTOM_SOUNDS_B64.cascadeDone`。
