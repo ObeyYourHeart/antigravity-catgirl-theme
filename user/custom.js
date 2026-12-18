@@ -43,6 +43,12 @@
   const lastSoundPlayedAt = Object.create(null);
   const soundTimers = new Set();
   let installedFetchWrapper = null;
+  let reduxStoreRef = null;
+  let reduxStoreUnsub = null;
+  let lastReduxSummariesRef = null;
+  const busyReduxCascades = new Map();
+  const pendingNativeDoneQueue = [];
+  const recentEndedCascades = [];
   let soundObserver = null;
   let soundRafId = 0;
   let soundClickHandler = null;
@@ -53,9 +59,244 @@
   let lastManualStopAt = 0;
   let suppressSoundsUntil = Date.now() + 1800;
   let observedHref = window.location ? window.location.href : '';
-  let wasAgentRunning = false;
+  let observedMainCid = '';
+  let soundWasMainRunning = false;
+  let avatarWasRunning = false;
   let prevHasActionCard = false;
   let prevHasErrorCard = false;
+
+  const UUID_LOWER_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  function findReduxStore() {
+    if (reduxStoreRef && typeof reduxStoreRef.getState === 'function') return reduxStoreRef;
+    try {
+      const seen = new Set();
+      const walk = (node, depth) => {
+        if (!node || depth > 42 || seen.has(node)) return null;
+        seen.add(node);
+        const props = node.memoizedProps;
+        if (props && props.store && typeof props.store.getState === 'function') return props.store;
+        if (node.stateNode && node.stateNode.store && typeof node.stateNode.store.getState === 'function') {
+          return node.stateNode.store;
+        }
+        return walk(node.child, depth + 1) || walk(node.sibling, depth + 1);
+      };
+      const roots = [document.getElementById('root'), document.body, document.body?.firstElementChild];
+      for (let i = 0; i < roots.length; i++) {
+        const el = roots[i];
+        if (!el) continue;
+        const keys = Object.keys(el);
+        for (let k = 0; k < keys.length; k++) {
+          if (keys[k].startsWith('__reactContainer$') || keys[k].startsWith('__reactFiber$')) {
+            const st = walk(el[keys[k]], 0);
+            if (st) {
+              reduxStoreRef = st;
+              return st;
+            }
+          }
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  function isAutomationSummary(sum) {
+    if (!sum || typeof sum !== 'object') return false;
+    try {
+      const md = sum.trajectoryMetadata || {};
+      const sm = md.sourceMetadata;
+      const payload = sm?.payload;
+      if (payload?.case === 'sidecar') {
+        const hasWebUi = !!payload.value?.config?.hasWebUi;
+        const sidecarId = String(payload.value?.sidecarId || '');
+        if (!hasWebUi && !sidecarId.includes('/')) return true;
+      }
+      const tags = sum.annotations?.tags || md.tags;
+      if (Array.isArray(tags) && tags.some((t) => /^(?:automation|scheduled|cron)$/i.test(String(t || '')))) {
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  function isSubagentOrNonMainSummary(sum) {
+    if (!sum || typeof sum !== 'object') return false;
+    try {
+      const md = sum.trajectoryMetadata || {};
+      const sm = md.sourceMetadata;
+      if (md.subagentSpec) return true;
+      if (md.parentConversationId && md.parentConversationId !== sum.trajectoryId) return true;
+      if (md.forkParentConversationId) return true;
+      if (md.isBattleModeFork) return true;
+      if (sm?.hideFromConversationList) return true;
+      if (sum.source === 16) return true; // CortexTrajectorySource.SUBAGENT
+      const tt = sum.trajectoryType;
+      // 0 UNSPECIFIED, 1 USER_MAINLINE, 2 USER_GRANULAR, 4 CASCADE, 17 INTERACTIVE_CASCADE
+      if (typeof tt === 'number' && ![0, 1, 2, 4, 17].includes(tt)) return true;
+    } catch {}
+    return false;
+  }
+
+  function isSummaryBusyOrPatrolling(sum, storeState) {
+    if (!sum || typeof sum !== 'object') return false;
+    try {
+      if (sum.status === 2 || sum.status === 3 || sum.status === 4) return true;
+      if (sum.notFullyIdle) return true;
+      if (sum.hasRunningSubagents) return true;
+      if (sum.hasActiveChildren) return true;
+      if (Number(sum.backgroundTaskCount || 0) > 0) return true;
+      if (Array.isArray(sum.waitingSteps) && sum.waitingSteps.length > 0) return true;
+      const cid = sum.trajectoryId;
+      const activeSub = cid ? storeState?.trajectorySummaries?.indexes?.activeSubagentsByParent?.[cid] : null;
+      if (activeSub && Object.keys(activeSub).length > 0) return true;
+    } catch {}
+    return false;
+  }
+
+  function getActiveMainCascadeId() {
+    try {
+      const pathname = String((window.location && window.location.pathname) || '/');
+      if (pathname === '/' || /^\/automations(?:\/|$)/i.test(pathname)) return '';
+      const sp = new URLSearchParams((window.location && window.location.search) || '');
+      const focused = String(sp.get('focused') || '').trim().toLowerCase();
+      if (UUID_LOWER_RE.test(focused)) return focused;
+      const match = pathname.match(/\/(?:c|conversation)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+      if (match && match[1]) return match[1].toLowerCase();
+      const qCid = String(sp.get('cascadeId') || '').trim().toLowerCase();
+      if (UUID_LOWER_RE.test(qCid)) return qCid;
+      const mainViews = document.querySelectorAll('[data-testid="conversation-view"][data-cascade-id]');
+      for (let i = 0; i < mainViews.length; i++) {
+        const v = mainViews[i];
+        if (v.closest && v.closest('[data-media-drop-scope="subpane"], [data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"]')) continue;
+        const cid = String(v.getAttribute('data-cascade-id') || '').trim().toLowerCase();
+        if (UUID_LOWER_RE.test(cid)) return cid;
+      }
+      const sel = document.querySelector('[data-testid="conversation-row-sidebar"][data-selected="true"]');
+      const sCid = sel ? String(sel.getAttribute('data-cascade-id') || '').trim().toLowerCase() : '';
+      if (UUID_LOWER_RE.test(sCid)) return sCid;
+    } catch {}
+    return '';
+  }
+
+  function isUnactedProactiveSummary(sum) {
+    const tags = sum?.annotations?.tags;
+    return Array.isArray(tags) && tags.includes('proactive') && !tags.includes('proactive_acted');
+  }
+
+  function isCascadeChainInActiveView(cid, sums) {
+    if (!cid || document.visibilityState !== 'visible' || !document.hasFocus()) return false;
+    const activeCid = getActiveMainCascadeId();
+    if (!activeCid) return false;
+    let cur = cid;
+    const visited = new Set();
+    for (let step = 0; step < 16 && cur && !visited.has(cur); step++) {
+      visited.add(cur);
+      if (cur === activeCid) return true;
+      const md = sums[cur]?.trajectoryMetadata;
+      const parent = md?.parentConversationId ||
+        (md?.sourceMetadata?.hideFromConversationList && md.sourceMetadata.payload?.case === 'tool'
+          ? md.sourceMetadata.payload.value?.conversationId || ''
+          : '');
+      cur = parent;
+    }
+    return false;
+  }
+
+  function syncReduxSummariesSnapshot() {
+    const store = findReduxStore();
+    if (!store) return;
+    try {
+      const state = store.getState();
+      const sums = state?.trajectorySummaries?.summaries;
+      if (!sums || sums === lastReduxSummariesRef) return;
+      lastReduxSummariesRef = sums;
+      const now = Date.now();
+      for (const [cid, prevSum] of busyReduxCascades.entries()) {
+        const curSum = sums[cid];
+        const prevNotIdle = !!prevSum?.notFullyIdle;
+        const curNotIdle = !!curSum?.notFullyIdle;
+        if (!curSum || (prevNotIdle && !curNotIdle)) {
+          busyReduxCascades.delete(cid);
+          const s = curSum || prevSum;
+          const isNonMain = isAutomationSummary(s) || isSubagentOrNonMainSummary(s);
+          const canceled = s?.latestExecutorTerminationReason === 2;
+          const stillPatrolling = isSummaryBusyOrPatrolling(s, state);
+          recentEndedCascades.push({
+            cid,
+            at: now,
+            isNonMain,
+            canceled,
+            stillPatrolling
+          });
+          while (recentEndedCascades.length > 16) recentEndedCascades.shift();
+          // Mirror Antigravity Bmb() notification emission 1-to-1
+          const hidden = !!s?.trajectoryMetadata?.sourceMetadata?.hideFromConversationList;
+          const hasParent = !!s?.trajectoryMetadata?.parentConversationId;
+          if (curSum && !hidden && !hasParent && !isUnactedProactiveSummary(s) && !canceled && !isCascadeChainInActiveView(cid, sums)) {
+            pendingNativeDoneQueue.push({
+              cid,
+              at: now,
+              shouldSuppress: isNonMain || stillPatrolling
+            });
+            while (pendingNativeDoneQueue.length > 16) pendingNativeDoneQueue.shift();
+          }
+        } else if (curSum && (curSum.notFullyIdle || curSum.status === 2 || curSum.status === 3 || curSum.status === 4)) {
+          busyReduxCascades.set(cid, curSum);
+        } else {
+          busyReduxCascades.delete(cid);
+        }
+      }
+      for (const [cid, s] of Object.entries(sums)) {
+        if (s && s.notFullyIdle) {
+          busyReduxCascades.set(cid, s);
+        }
+      }
+      while (recentEndedCascades.length > 0 && now - recentEndedCascades[0].at > 4000) {
+        recentEndedCascades.shift();
+      }
+      while (pendingNativeDoneQueue.length > 0 && now - pendingNativeDoneQueue[0].at > 2000) {
+        pendingNativeDoneQueue.shift();
+      }
+      if (soundWasMainRunning && !soundRafId && typeof requestAnimationFrame === 'function') {
+        soundRafId = requestAnimationFrame(() => {
+          soundRafId = 0;
+          checkSoundStateTransitions();
+        });
+      }
+    } catch {}
+  }
+
+  function ensureReduxSoundTracker() {
+    const store = findReduxStore();
+    if (store && typeof store.subscribe === 'function' && !reduxStoreUnsub) {
+      syncReduxSummariesSnapshot();
+      try {
+        reduxStoreUnsub = store.subscribe(() => {
+          if (!disposed) syncReduxSummariesSnapshot();
+        });
+      } catch {}
+    }
+  }
+
+  function shouldSuppressNativeCascadeDoneSound() {
+    try {
+      syncReduxSummariesSnapshot();
+      const now = Date.now();
+      while (pendingNativeDoneQueue.length > 0 && now - pendingNativeDoneQueue[0].at > 800) {
+        pendingNativeDoneQueue.shift();
+      }
+      if (pendingNativeDoneQueue.length > 0) {
+        const entry = pendingNativeDoneQueue.shift();
+        return !!entry.shouldSuppress;
+      }
+      const recent = recentEndedCascades.filter((x) => now - x.at <= 1800);
+      if (recent.length > 0 && recent.every((x) => x.isNonMain || x.canceled || x.stillPatrolling)) {
+        return true;
+      }
+      if (/^\/automations(?:\/|$)/i.test(String(window.location?.pathname || ''))) return true;
+    } catch {}
+    return false;
+  }
 
   function decodeSoundBytes(soundKey) {
     if (decodedSoundCache.has(soundKey)) return decodedSoundCache.get(soundKey);
@@ -107,10 +348,39 @@
     return !!(el && el.isConnected && (el.offsetParent !== null || el.getClientRects().length > 0));
   }
 
-  function getRunningCancelBtn() {
-    return document.querySelector(
-      '[id="antigravity.agentSidePanelInputBox"] :is([data-testid="input-cancel-button"], .agy-stop-button), [data-testid="input-cancel-button"], .agy-stop-button'
+  function isInsideAuxSubpane(el) {
+    return !!(
+      el &&
+      el.closest &&
+      el.closest(
+        '[data-side-panel-composer], [data-testid="subagent-tab-composer"], [data-testid="side-question-tab-composer"], [data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"], [data-testid="side-question-tab-content"], [data-media-drop-scope="subpane"], [role="dialog"]'
+      )
     );
+  }
+
+  function getRunningCancelBtn() {
+    const boxes = document.querySelectorAll('[id="antigravity.agentSidePanelInputBox"]');
+    for (let i = 0; i < boxes.length; i++) {
+      const box = boxes[i];
+      if (isInsideAuxSubpane(box)) continue;
+      const btn = box.querySelector(
+        '[data-testid="input-cancel-button"], .agy-stop-button, button[aria-label="Stop execution"], button[aria-label="停止执行"], button[aria-label*="取消生成"], button[aria-label*="Cancel ("], button[aria-label="Stop"]'
+      );
+      if (isElementVisible(btn)) return btn;
+    }
+    return null;
+  }
+
+  function hasForegroundBackgroundTaskRunning() {
+    try {
+      const badges = document.querySelectorAll('[data-testid="status-task-running"]');
+      for (let i = 0; i < badges.length; i++) {
+        const b = badges[i];
+        if (!b.closest || b.closest('.bg-sidebar, [data-testid="conversation-row-sidebar"]')) continue;
+        if (isElementVisible(b)) return true;
+      }
+    } catch {}
+    return false;
   }
 
   function hasVisibleActionCard() {
@@ -129,38 +399,43 @@
 
   function checkSoundStateTransitions() {
     if (disposed || isSwarmFrame) return;
+    ensureReduxSoundTracker();
     const now = Date.now();
     const curHref = window.location ? window.location.href : '';
-    if (curHref && curHref !== observedHref) {
+    const curCid = getActiveMainCascadeId();
+    if ((curHref && curHref !== observedHref) || (curCid && curCid !== observedMainCid)) {
       observedHref = curHref;
+      observedMainCid = curCid;
       suppressSoundsUntil = now + 1500;
-      wasAgentRunning = isAgentRunningNow();
+      soundWasMainRunning = isMainCompletionEligibleRunningNow();
       prevHasActionCard = hasVisibleActionCard();
       prevHasErrorCard = hasVisibleErrorCard();
       return;
     }
 
-    const runningNow = isAgentRunningNow();
+    const runningNow = isMainCompletionEligibleRunningNow();
     const actionNow = hasVisibleActionCard();
     const errorNow = hasVisibleErrorCard();
 
     if (now < suppressSoundsUntil) {
-      wasAgentRunning = runningNow;
+      soundWasMainRunning = runningNow;
       prevHasActionCard = actionNow;
       prevHasErrorCard = errorNow;
       return;
     }
 
     if (runningNow) {
-      wasAgentRunning = true;
-    } else if (wasAgentRunning) {
-      wasAgentRunning = false;
+      soundWasMainRunning = true;
+    } else if (soundWasMainRunning) {
+      soundWasMainRunning = false;
       if (now - lastManualStopAt >= 2000) {
         scheduleSoundTimer(() => {
-          if (isAgentRunningNow() || hasVisibleErrorCard() || hasVisibleActionCard()) return;
+          if (isMainCompletionEligibleRunningNow() || isMainConversationBlockedFromDoneSound() || hasVisibleErrorCard() || hasVisibleActionCard()) {
+            return;
+          }
           if (Date.now() - lastNativeDoneAt < 3000) return;
           playCatgirlSound('cascadeDone', 0.72);
-        }, 350);
+        }, 750);
       }
     }
 
@@ -201,11 +476,23 @@
               const soundKey = FETCH_ROUTE_TO_SOUND_KEY[pathname];
               const soundBytes = soundKey ? decodeSoundBytes(soundKey) : null;
               if (soundBytes) {
-                const now = Date.now();
                 if (soundKey === 'cascadeDone') {
-                  lastNativeDoneAt = now;
-                  lastSoundPlayedAt.cascadeDone = now;
-                } else if (soundKey === 'actionRequired') {
+                  return Promise.resolve().then(() => {
+                    if (shouldSuppressNativeCascadeDoneSound()) {
+                      return new Response(null, { status: 404, statusText: 'Suppressed Non-Main Cascade Done' });
+                    }
+                    const now = Date.now();
+                    lastNativeDoneAt = now;
+                    lastSoundPlayedAt.cascadeDone = now;
+                    return new Response(soundBytes.slice(), {
+                      status: 200,
+                      statusText: 'OK',
+                      headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' }
+                    });
+                  });
+                }
+                const now = Date.now();
+                if (soundKey === 'actionRequired') {
                   lastNativeActionAt = now;
                   lastSoundPlayedAt.actionRequired = now;
                 }
@@ -223,7 +510,10 @@
       window.fetch = installedFetchWrapper;
     }
 
-    wasAgentRunning = isAgentRunningNow();
+    ensureReduxSoundTracker();
+    observedMainCid = getActiveMainCascadeId();
+    soundWasMainRunning = isMainCompletionEligibleRunningNow();
+    avatarWasRunning = isAgentRunningNow();
     prevHasActionCard = hasVisibleActionCard();
     prevHasErrorCard = hasVisibleErrorCard();
 
@@ -244,7 +534,11 @@
         const target = ev.target && ev.target.closest ? ev.target : ev.target?.parentElement;
         if (!target || !target.closest) return;
 
-        if (target.closest('[data-testid="input-cancel-button"], .agy-stop-button')) {
+        if (
+          target.closest(
+            '[data-testid="input-cancel-button"], .agy-stop-button, button[aria-label="Stop execution"], button[aria-label="停止执行"], button[aria-label*="取消生成"], button[aria-label*="Cancel ("], button[aria-label="Stop"], [data-testid*="cancel-task"]'
+          )
+        ) {
           lastManualStopAt = Date.now();
           return;
         }
@@ -305,7 +599,8 @@
     if (!soundNavHandler) {
       soundNavHandler = () => {
         suppressSoundsUntil = Date.now() + 1500;
-        wasAgentRunning = false;
+        soundWasMainRunning = false;
+        avatarWasRunning = false;
       };
       window.addEventListener('popstate', soundNavHandler, true);
     }
@@ -494,16 +789,55 @@
   function isAgentRunningNow() {
     if (isElementVisible(getRunningCancelBtn())) return true;
     try {
-      const stopAny = document.querySelector('button[aria-label*="停止"], button[aria-label*="Stop"], button[aria-label*="Cancel"]');
-      if (stopAny && isElementVisible(stopAny)) return true;
-      const perm = document.querySelector('[data-testid="permissions-selector-trigger"][aria-disabled="true"]');
-      if (perm && /running|执行|运行/i.test(perm.getAttribute('aria-label') || '')) return true;
-      const resps = document.querySelectorAll('[data-testid="agent-response"]');
-      const last = resps.length ? resps[resps.length - 1] : null;
-      if (last) {
-        const sr = last.querySelector('.sr-only, h6');
-        if (sr && /正在执行|正在运行|working|running|executing|generating|thinking/i.test(sr.textContent || '')) return true;
+      const store = findReduxStore();
+      const cid = getActiveMainCascadeId();
+      if (store && cid) {
+        const sum = store.getState()?.trajectorySummaries?.summaries?.[cid];
+        if (sum && (sum.status === 2 || sum.status === 3 || sum.status === 4)) return true;
       }
+      const resps = document.querySelectorAll('[data-testid="agent-response"]');
+      for (let i = resps.length - 1; i >= 0; i--) {
+        const r = resps[i];
+        if (isInsideAuxSubpane(r)) continue;
+        const sr = r.querySelector('.sr-only, h6');
+        if (sr && /正在执行|正在运行|working|running|executing|generating|thinking/i.test(sr.textContent || '')) return true;
+        break;
+      }
+    } catch {}
+    return false;
+  }
+
+  function isMainConversationBlockedFromDoneSound() {
+    try {
+      const pathname = String((window.location && window.location.pathname) || '/');
+      if (pathname === '/' || /^\/automations(?:\/|$)/i.test(pathname)) return true;
+      if (hasForegroundBackgroundTaskRunning()) return true;
+      const cid = getActiveMainCascadeId();
+      if (!cid) return true;
+      const store = findReduxStore();
+      const state = store ? store.getState() : null;
+      const sum = state?.trajectorySummaries?.summaries?.[cid];
+      if (sum) {
+        if (isAutomationSummary(sum) || isSubagentOrNonMainSummary(sum)) return true;
+        if (isSummaryBusyOrPatrolling(sum, state)) return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  function isMainCompletionEligibleRunningNow() {
+    try {
+      const pathname = String((window.location && window.location.pathname) || '/');
+      if (pathname === '/' || /^\/automations(?:\/|$)/i.test(pathname)) return false;
+      const cid = getActiveMainCascadeId();
+      if (!cid) return false;
+      const store = findReduxStore();
+      const state = store ? store.getState() : null;
+      const sum = state?.trajectorySummaries?.summaries?.[cid];
+      if (sum && (isAutomationSummary(sum) || isSubagentOrNonMainSummary(sum))) return false;
+      if (sum && isSummaryBusyOrPatrolling(sum, state)) return true;
+      if (hasForegroundBackgroundTaskRunning()) return true;
+      return isAgentRunningNow();
     } catch {}
     return false;
   }
@@ -575,8 +909,14 @@
       const runNow = isAgentRunningNow();
       const actNow = hasVisibleActionCard();
       const errNow = hasVisibleErrorCard();
-      const finishedCleanly = !runNow && wasAgentRunning && !actNow && !errNow && (Date.now() - lastManualStopAt >= 2000);
-      wasAgentRunning = runNow;
+      const finishedCleanly =
+        !runNow &&
+        avatarWasRunning &&
+        !actNow &&
+        !errNow &&
+        !isMainConversationBlockedFromDoneSound() &&
+        Date.now() - lastManualStopAt >= 2000;
+      avatarWasRunning = runNow;
       syncCatgirlAvatarMood(runNow, actNow, errNow, finishedCleanly && Date.now() >= suppressSoundsUntil);
     }, 1000);
   }
@@ -1507,6 +1847,13 @@
       if (window.__ag_native_fetch && installedFetchWrapper && window.fetch === installedFetchWrapper) {
         window.fetch = window.__ag_native_fetch;
       }
+      if (reduxStoreUnsub) {
+        try { reduxStoreUnsub(); } catch {}
+        reduxStoreUnsub = null;
+      }
+      busyReduxCascades.clear();
+      pendingNativeDoneQueue.length = 0;
+      recentEndedCascades.length = 0;
       if (soundRafId) { try { cancelAnimationFrame(soundRafId); } catch {} soundRafId = 0; }
       soundTimers.forEach((tid) => { try { clearTimeout(tid); } catch {} });
       soundTimers.clear();
