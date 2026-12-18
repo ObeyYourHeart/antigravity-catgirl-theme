@@ -1,0 +1,22 @@
+{
+  "enabled": true,
+  "channel": "auto",
+  "preset": "claude-desktop-purewhite",
+  "darkPreset": "onyx",
+  "contextLimit": 256000,
+  "modules": {
+    "i18n": true,
+    "metrics": false,
+    "tokenAnalytics": false,
+    "googleFonts": false,
+    "composerWaxSeal": true,
+    "deadlockHealer": false,
+    "coldBootHealer": false,
+    "zoomShortcuts": false,
+    "cdpAutoRelaunch": true,
+    "cdpEventDiscovery": true,
+    "customCss": true,
+    "customJs": true
+  },
+  "themeVars": {}
+}

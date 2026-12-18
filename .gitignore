@@ -1,0 +1,11 @@
+.cache/
+backups/
+logs/
+dist/
+node_modules/
+AntigravityThemeDaemon.vbs
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
