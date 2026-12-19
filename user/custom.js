@@ -15,6 +15,7 @@
   let disposed = false;
   let surfaceRafId = 0;
   let newBtnRafId = 0;
+  let newBtnTimerId = 0;
   let dclHandler = null;
   let sidebarObs = null;
 
@@ -1700,11 +1701,30 @@
     } catch {}
   }
 
+  function runSidebarSync() {
+    tagNewConversationButton();
+    const sbBtn = document.querySelector('.bg-sidebar [data-testid="settings-button"]');
+    const hostRow = sbBtn && !sbBtn.closest('[role="dialog"], .settings-modal-container')
+      ? sbBtn.parentElement
+      : null;
+    const curBadge = document.getElementById('ag-catgirl-sidebar-badge');
+    if (hostRow && (!curBadge || curBadge.parentElement !== hostRow)) {
+      mountSidebarCatgirlBadge();
+    }
+  }
+
   function scheduleTagNewConvo() {
-    if (disposed || newBtnRafId) return;
+    if (disposed || newBtnRafId || newBtnTimerId) return;
+    if (document.hidden) {
+      newBtnTimerId = setTimeout(() => {
+        newBtnTimerId = 0;
+        if (!disposed) runSidebarSync();
+      }, 60);
+      return;
+    }
     newBtnRafId = requestAnimationFrame(() => {
       newBtnRafId = 0;
-      tagNewConversationButton();
+      if (!disposed) runSidebarSync();
     });
   }
 
@@ -1714,6 +1734,7 @@
     sidebarObs = new MutationObserver((mutations) => {
       let needTag = false;
       let needRxn = false;
+      const badgeMissing = !document.getElementById('ag-catgirl-sidebar-badge');
       for (let i = 0; i < mutations.length; i++) {
         const m = mutations[i];
         const t = m.target && m.target.nodeType === 1 ? m.target : null;
@@ -1721,9 +1742,11 @@
         if (t.closest && t.closest('.ag-cat-rxn-bar, [role="dialog"], [data-markdown-root], .monaco-editor, .xterm')) continue;
         if (m.addedNodes && m.addedNodes.length > 0) {
           needRxn = true;
-          if (!t.closest || t.closest('.bg-sidebar, aside') || t.querySelector('.bg-sidebar, aside')) {
+          if (badgeMissing || !t.closest || t.closest('.bg-sidebar, aside') || t.querySelector('.bg-sidebar, aside')) {
             needTag = true;
           }
+        } else if (badgeMissing && m.removedNodes && m.removedNodes.length > 0) {
+          needTag = true;
         }
       }
       if (needTag) scheduleTagNewConvo();
@@ -1884,6 +1907,12 @@
           cancelAnimationFrame(newBtnRafId);
         } catch {}
         newBtnRafId = 0;
+      }
+      if (newBtnTimerId) {
+        try {
+          clearTimeout(newBtnTimerId);
+        } catch {}
+        newBtnTimerId = 0;
       }
       if (sidebarObs) {
         try {
